@@ -313,9 +313,26 @@ for %%%%f in (\"%%scripts%%\"\\*.bat) do (
 
   if !elvl! NEQ 249 (
     echo Script succeeded, moving to scripts-done
+    if exist \"%%%%f.tries\" del \"%%%%f.tries\"
     move \"%%%%f\" \"%%scripts_done%%\"
   ) else (
-    echo Script failed, will retry on next boot
+    rem Exit code 249 asks for a retry on the next boot.  Bound the
+    rem retries: a script that fails the same way every time would
+    rem otherwise reboot the guest forever and block every later
+    rem script.  The attempt count lives next to the script.
+    set /a tries=1
+    if exist \"%%%%f.tries\" (
+      set /p tries=<\"%%%%f.tries\"
+      set /a tries+=1
+    )
+    if !tries! GEQ 3 (
+      echo Script %%%%~nxf exited 249 on attempt !tries! of 3, giving up and moving it to scripts-done
+      del \"%%%%f.tries\"
+      move \"%%%%f\" \"%%scripts_done%%\"
+    ) else (
+      echo Script failed, will retry on next boot ^(attempt !tries! of 3^)
+      (echo !tries!)>\"%%%%f.tries\"
+    )
   )
 
   :: Reboot the computer.  This is necessary to free any locked
