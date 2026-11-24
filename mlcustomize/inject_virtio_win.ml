@@ -617,14 +617,46 @@ and configure_qemu_ga t tempdir_win files =
   add "";
   add "Write-Host Installing QEMU Guest Agent";
   add "";
+  add "# Remove a leftover \"QEMU Guest Agent VSS Provider\" service whose COM+";
+  add "# application is gone (left by an earlier agent).  The installer's";
+  add "# RegisterCom step then fails with 0x80070431 (the service already";
+  add "# exists) and rolls back the whole install, every time.  Same rule as";
+  add "# QEMU commit 55dc0aecb86b, which fixes this inside qemu-ga 110.2.4:";
+  add "# only a service without its COM+ application is removed.";
+  add "$vssName = 'QEMU Guest Agent VSS Provider'";
+  add "try {";
+  add "  $vssSvc = Get-Service -Name $vssName -ErrorAction SilentlyContinue";
+  add "  if (-not $vssSvc) {";
+  add "    Write-Host 'No leftover VSS provider service found'";
+  add "  } else {";
+  add "    $vssApp = $null";
+  add "    $catalog = New-Object -ComObject COMAdmin.COMAdminCatalog";
+  add "    $apps = $catalog.GetCollection('Applications')";
+  add "    $apps.Populate()";
+  add "    foreach ($a in $apps) { if ($a.Name -eq $vssName) { $vssApp = $a } }";
+  add "    if ($vssApp) {";
+  add "      Write-Host 'VSS provider service and its COM+ application are both present: nothing removed'";
+  add "    } else {";
+  add "      Write-Host 'Leftover VSS provider service found without its COM+ application: removing it'";
+  add "      if ($vssSvc.Status -ne 'Stopped') { Stop-Service -Name $vssName -Force -ErrorAction SilentlyContinue }";
+  add "      & sc.exe delete $vssName";
+  add "      Write-Host \"sc delete exit code: $LASTEXITCODE\"";
+  add "    }";
+  add "  }";
+  add "} catch {";
+  add "  Write-Host \"Leftover VSS provider check failed, installing anyway: $_\"";
+  add "}";
+  add "";
   add "# Run qemu-ga installers";
   List.iter (
     fun msi ->
       add (sprintf "Write-Host \"Writing log to %s\\%s.log\""
              tempdir_win msi);
       (* [`] is an escape char for quotes *)
-      add (sprintf "Start-Process -Wait -FilePath \"%s\\%s\" -ArgumentList \"/norestart\",\"/qn\",\"/l+*vx\",\"`\"%s\\%s.log`\"\""
-             tempdir_win msi tempdir_win msi)
+      add (sprintf "$p = Start-Process -Wait -PassThru -FilePath \"%s\\%s\" -ArgumentList \"/norestart\",\"/qn\",\"/l+*vx\",\"`\"%s\\%s.log`\"\""
+             tempdir_win msi tempdir_win msi);
+      add (sprintf "Write-Host \"%s installer exit code: $($p.ExitCode) (log: %s\\%s.log)\""
+             msi tempdir_win msi)
   ) files;
 
   Firstboot.add_firstboot_powershell t.g t.root "install-qemu-ga" !script
